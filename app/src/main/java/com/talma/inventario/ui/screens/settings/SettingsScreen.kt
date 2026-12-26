@@ -1,5 +1,7 @@
 package com.talma.inventario.ui.screens.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
@@ -45,6 +48,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +69,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.talma.inventario.TalmaApp
+import com.talma.inventario.data.backup.DataBackupManager
+import com.talma.inventario.domain.util.DateTimeUtils
 import com.talma.inventario.ui.navigation.HairlineDivider
 import com.talma.inventario.ui.navigation.TalmaLogoBadge
 import com.talma.inventario.ui.navigation.TalmaTopBar
@@ -81,7 +87,9 @@ import com.talma.inventario.update.AppUpdater
 import com.talma.inventario.update.ReleaseInfo
 import com.talma.inventario.update.UpdateCheckResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -109,11 +117,79 @@ fun SettingsScreen(
     val uiScale by preferences.uiScale.collectAsStateWithLifecycle()
     val listColumns by preferences.listColumns.collectAsStateWithLifecycle()
     val compactDensity by preferences.compactDensity.collectAsStateWithLifecycle()
+    val autoCheckUpdates by preferences.autoCheckUpdates.collectAsStateWithLifecycle()
+    val repository = app.repository
     val strings = S
     val hPad = responsiveHorizontalPadding()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val name = "AppShift_Export_${DateTimeUtils.formatFileTimestamp(DateTimeUtils.nowMillis())}.csv"
+            runCatching {
+                val all = repository.observeAllInventories().first()
+                val csv = DataBackupManager.encodeInventoriesToCsv(all)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(csv.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Cannot open output stream")
+                }
+            }.onSuccess {
+                snackbarHostState.showSnackbar(strings.backupExportedMsg(name))
+            }.onFailure {
+                snackbarHostState.showSnackbar(strings.backupErrorMsg)
+            }
+        }
+    }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val name = "AppShift_Backup_${DateTimeUtils.formatFileTimestamp(DateTimeUtils.nowMillis())}.json"
+            runCatching {
+                val all = repository.observeAllInventories().first()
+                val json = DataBackupManager.encodeInventoriesToJson(all)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Cannot open output stream")
+                }
+            }.onSuccess {
+                snackbarHostState.showSnackbar(strings.backupExportedMsg(name))
+            }.onFailure {
+                snackbarHostState.showSnackbar(strings.backupErrorMsg)
+            }
+        }
+    }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val json = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("Cannot read file")
+                }
+                val decoded = DataBackupManager.decodeInventoriesFromJson(json)
+                decoded.forEach { inv -> repository.saveInventory(inv) }
+                decoded.size
+            }.onSuccess { count ->
+                snackbarHostState.showSnackbar(strings.backupImportedMsg(count))
+            }.onFailure {
+                snackbarHostState.showSnackbar(strings.backupErrorMsg)
+            }
+        }
+    }
     var updateState by remember { mutableStateOf<UpdateUiState>(UpdateUiState.Idle) }
     val isUpdateBusy = updateState is UpdateUiState.Checking || updateState is UpdateUiState.Downloading
 
@@ -361,6 +437,22 @@ fun SettingsScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = strings.autoCheckUpdatesLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        Switch(
+                            checked = autoCheckUpdates,
+                            onCheckedChange = { preferences.setAutoCheckUpdates(it) },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
@@ -509,7 +601,11 @@ fun SettingsScreen(
                                                 }.onSuccess { apkFile ->
                                                     installApkOrAskPermission(release, apkFile)
                                                 }.onFailure { err ->
-                                                    updateState = UpdateUiState.Error(err.message ?: "Download error")
+                                                    updateState = if (err is SecurityException) {
+                                                        UpdateUiState.Error(strings.updateShaMismatchError)
+                                                    } else {
+                                                        UpdateUiState.Error(err.message ?: "Download error")
+                                                    }
                                                 }
                                             }
                                         },
@@ -630,6 +726,63 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Backup & export section
+                SettingsCard(
+                    icon = Icons.Outlined.Backup,
+                    title = strings.backupSection,
+                    subtitle = strings.backupSubtitle,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                exportCsvLauncher.launch("AppShift_Export_${DateTimeUtils.formatFileTimestamp(DateTimeUtils.nowMillis())}.csv")
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, TalmaColors.border),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = TalmaColors.accent,
+                            ),
+                            modifier = Modifier.weight(1f).height(40.dp),
+                        ) {
+                            Text(strings.exportCsv, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                exportJsonLauncher.launch("AppShift_Backup_${DateTimeUtils.formatFileTimestamp(DateTimeUtils.nowMillis())}.json")
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, TalmaColors.border),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = TalmaColors.accent,
+                            ),
+                            modifier = Modifier.weight(1f).height(40.dp),
+                        ) {
+                            Text(strings.exportJson, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Button(
+                            onClick = {
+                                importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier.weight(1f).height(40.dp),
+                        ) {
+                            Text(strings.importJson, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

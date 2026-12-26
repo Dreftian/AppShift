@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.DatasetLinked
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,6 +52,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +83,8 @@ import com.talma.inventario.ui.navigation.responsiveHorizontalPadding
 import com.talma.inventario.ui.settings.LocalDisplaySettings
 import com.talma.inventario.ui.settings.S
 import com.talma.inventario.ui.theme.TalmaColors
+import com.talma.inventario.update.AppUpdater
+import com.talma.inventario.update.UpdateCheckResult
 import kotlinx.coroutines.launch
 
 @Composable
@@ -91,7 +95,10 @@ fun InventoryListScreen(
     onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
-    val repository = remember(context) { (context.applicationContext as TalmaApp).repository }
+    val app = remember(context) { context.applicationContext as TalmaApp }
+    val repository = app.repository
+    val preferences = app.preferences
+    val updater = app.updater
     val inventories by repository.observeAllInventories().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -104,6 +111,20 @@ fun InventoryListScreen(
     var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
+    var updateBannerVersion by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val now = System.currentTimeMillis()
+        if (preferences.autoCheckUpdates.value && AppUpdater.shouldRunSilentCheck(preferences.lastUpdateCheckMillis, now)) {
+            preferences.markUpdateCheckedNow(now)
+            runCatching { updater.checkForUpdates() }
+                .onSuccess { res ->
+                    if (res is UpdateCheckResult.UpdateAvailable) {
+                        updateBannerVersion = res.release.versionName
+                    }
+                }
+        }
+    }
 
     val filteredInventories = remember(inventories, selectedAirline, searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -280,6 +301,56 @@ fun InventoryListScreen(
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(modifier = Modifier.responsiveContent().fillMaxSize()) {
+                val bannerVersion = updateBannerVersion
+                AnimatedVisibility(visible = bannerVersion != null) {
+                    if (bannerVersion != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    updateBannerVersion = null
+                                    onOpenSettings()
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = hPad, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = strings.updateBannerMsg(bannerVersion),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { updateBannerVersion = null },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = strings.close,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                        HairlineDivider()
+                    }
+                }
                 AnimatedVisibility(visible = searchExpanded) {
                     Box(
                         modifier = Modifier

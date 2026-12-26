@@ -76,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -120,6 +121,7 @@ import com.talma.inventario.ui.settings.S
 import com.talma.inventario.ui.theme.TalmaColors
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
 
 private enum class ScanMode(val icon: ImageVector) {
     AUTO(Icons.Rounded.DocumentScanner),
@@ -153,6 +155,8 @@ private val WHITESPACE_REGEX = Regex("""\s+""")
 private const val OCR_THROTTLE_MS = 280L
 private const val OCR_STABILITY_WINDOW_MS = 2500L
 private const val OCR_REQUIRED_HITS = 2
+private const val BURST_SAME_CODE_COOLDOWN_MS = 1600L
+private const val BURST_FLASH_DURATION_MS = 550L
 
 private class OcrStabilityTracker {
     private var lastCandidate: String? = null
@@ -184,6 +188,10 @@ private class OcrStabilityTracker {
 fun CodeScannerScreen(
     onCodeDetected: (String) -> Unit,
     onClose: () -> Unit,
+    continuousMode: Boolean = false,
+    burstCount: Int = 0,
+    lastBurstMessage: String? = null,
+    lastBurstIsWarning: Boolean = false,
 ) {
     val context = LocalContext.current
     var hasCameraPermission by remember {
@@ -212,9 +220,14 @@ fun CodeScannerScreen(
         ScannerCameraContent(
             onCodeDetected = onCodeDetected,
             onClose = onClose,
+            continuousMode = continuousMode,
+            burstCount = burstCount,
+            lastBurstMessage = lastBurstMessage,
+            lastBurstIsWarning = lastBurstIsWarning,
         )
     } else {
         CameraPermissionScreen(
+            title = if (continuousMode) S.burstScanTitle else S.scannerTitle,
             onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
             onOpenSettings = {
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -232,6 +245,10 @@ fun CodeScannerScreen(
 private fun ScannerCameraContent(
     onCodeDetected: (String) -> Unit,
     onClose: () -> Unit,
+    continuousMode: Boolean,
+    burstCount: Int,
+    lastBurstMessage: String?,
+    lastBurstIsWarning: Boolean,
 ) {
     val strings = S
     val colors = MaterialTheme.colorScheme
@@ -246,10 +263,22 @@ private fun ScannerCameraContent(
     var hasFlashUnit by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var burstFlashSource by remember { mutableStateOf<DetectionSource?>(null) }
+    var burstFlashTick by remember { mutableIntStateOf(0) }
 
     val currentMode by rememberUpdatedState(scanMode)
-    val isPaused by rememberUpdatedState(detectedCode != null)
+    val currentContinuousMode by rememberUpdatedState(continuousMode)
+    val currentOnCodeDetected by rememberUpdatedState(onCodeDetected)
+    val isPaused by rememberUpdatedState(!continuousMode && detectedCode != null)
     val stabilityTracker = remember { OcrStabilityTracker() }
+    val lastBurstDispatch = remember { arrayOf<Any?>(null, 0L) }
+
+    LaunchedEffect(burstFlashTick) {
+        if (burstFlashTick > 0) {
+            delay(BURST_FLASH_DURATION_MS)
+            burstFlashSource = null
+        }
+    }
 
     val previewView = remember(context) {
         PreviewView(context).apply {
@@ -315,7 +344,23 @@ private fun ScannerCameraContent(
                             isDisposed = { disposed.get() },
                             onDetected = { code, source ->
                                 mainExecutor.execute {
-                                    if (!disposed.get() && detectedCode == null) {
+                                    if (disposed.get()) return@execute
+                                    if (currentContinuousMode) {
+                                        val now = System.currentTimeMillis()
+                                        val prevCode = lastBurstDispatch[0] as? String
+                                        val prevTime = lastBurstDispatch[1] as? Long ?: 0L
+                                        if (code == prevCode && now - prevTime < BURST_SAME_CODE_COOLDOWN_MS) {
+                                            return@execute
+                                        }
+                                        lastBurstDispatch[0] = code
+                                        lastBurstDispatch[1] = now
+                                        stabilityTracker.reset()
+                                        detectedCode = null
+                                        burstFlashSource = source
+                                        burstFlashTick++
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        currentOnCodeDetected(code)
+                                    } else if (detectedCode == null) {
                                         detectedCode = DetectedCode(code, source)
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     }
@@ -416,7 +461,7 @@ private fun ScannerCameraContent(
 
         if (cameraError == null) {
             ScannerOverlay(
-                detectedSource = detectedCode?.source,
+                detectedSource = if (continuousMode) burstFlashSource else detectedCode?.source,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -447,19 +492,55 @@ private fun ScannerCameraContent(
                     )
                 }
 
-                Text(
-                    text = strings.scannerTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp),
-                )
+                if (continuousMode) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            text = strings.burstScanTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (burstCount > 0) colors.secondary else Color.White.copy(alpha = 0.22f),
+                        ) {
+                            Text(
+                                text = burstCount.toString(),
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = if (burstCount > 0) colors.onSecondary else Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = strings.scannerTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                    )
+                }
 
                 IconButton(
                     onClick = { if (hasFlashUnit) torchEnabled = !torchEnabled },
@@ -491,6 +572,8 @@ private fun ScannerCameraContent(
                     scanMode = mode
                     stabilityTracker.reset()
                     detectedCode = null
+                    lastBurstDispatch[0] = null
+                    lastBurstDispatch[1] = 0L
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -506,41 +589,135 @@ private fun ScannerCameraContent(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 16.dp),
         ) {
-            AnimatedVisibility(
-                visible = detectedCode != null,
-                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
-            ) {
-                detectedCode?.let { result ->
-                    DetectedCodeBanner(
-                        detected = result,
-                        onUseCode = { onCodeDetected(result.code) },
-                        onRescan = {
-                            stabilityTracker.reset()
-                            detectedCode = null
-                        },
-                        modifier = Modifier.widthIn(max = 520.dp),
-                    )
-                }
-            }
-
-            if (detectedCode == null && cameraError == null) {
-                TextButton(
-                    onClick = onClose,
+            if (continuousMode) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.Black.copy(alpha = 0.48f)),
+                        .fillMaxWidth()
+                        .widthIn(max = 520.dp),
                 ) {
-                    Text(
-                        text = strings.enterManually,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
+                    AnimatedVisibility(
+                        visible = !lastBurstMessage.isNullOrBlank(),
+                        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+                    ) {
+                        BurstFeedbackBanner(
+                            message = lastBurstMessage.orEmpty(),
+                            isWarning = lastBurstIsWarning,
+                        )
+                    }
+
+                    if (cameraError == null) {
+                        Button(
+                            onClick = onClose,
+                            shape = RoundedCornerShape(24.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.burstFinish,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            )
+                        }
+                    }
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = detectedCode != null,
+                    enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+                ) {
+                    detectedCode?.let { result ->
+                        DetectedCodeBanner(
+                            detected = result,
+                            onUseCode = { onCodeDetected(result.code) },
+                            onRescan = {
+                                stabilityTracker.reset()
+                                detectedCode = null
+                            },
+                            modifier = Modifier.widthIn(max = 520.dp),
+                        )
+                    }
+                }
+
+                if (detectedCode == null && cameraError == null) {
+                    TextButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color.Black.copy(alpha = 0.48f)),
+                    ) {
+                        Text(
+                            text = strings.enterManually,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BurstFeedbackBanner(
+    message: String,
+    isWarning: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val ext = TalmaColors
+    val bgColor = if (isWarning) ext.damageBg else ext.goodBg
+    val fgColor = if (isWarning) ext.damageText else ext.goodText
+    val icon = if (isWarning) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        contentColor = fgColor,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, fgColor.copy(alpha = 0.28f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = message,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = fgColor,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -831,6 +1008,7 @@ private fun DetectedCodeBanner(
 
 @Composable
 private fun CameraPermissionScreen(
+    title: String,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     onClose: () -> Unit,
@@ -877,7 +1055,7 @@ private fun CameraPermissionScreen(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
-                    text = strings.scannerTitle,
+                    text = title,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

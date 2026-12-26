@@ -23,7 +23,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * Generador A4 idéntico a los reportes de referencia de Delta, Air France y KLM en img/:
@@ -206,8 +205,8 @@ class PdfReportGenerator(private val context: Context) {
             .toLocalDateTime()
             .format(dateTimeFormatter)
 
-        drawLabelAndValue(canvas, "FECHA: ", dateStr, metaLeftX, metaDateBaselineY)
-        drawLabelAndValue(canvas, "AEROLÍNEA: ", inventory.airline.displayName, metaLeftX, metaAirlineBaselineY)
+        drawLabelAndValue(canvas, "FECHA:  ", dateStr, metaLeftX, metaDateBaselineY)
+        drawLabelAndValue(canvas, "AEROLÍNEA:  ", inventory.airline.displayName, metaLeftX, metaAirlineBaselineY)
         canvas.drawText("Código de contenedores:", metaLeftX, subheadingBaselineY, subheadingPaint)
     }
 

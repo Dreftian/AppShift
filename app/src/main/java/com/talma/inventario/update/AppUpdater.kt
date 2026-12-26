@@ -10,9 +10,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 data class ReleaseInfo(
     val versionName: String,
@@ -22,6 +24,7 @@ data class ReleaseInfo(
     val apkDownloadUrl: String?,
     val apkFileName: String?,
     val apkSizeBytes: Long,
+    val expectedSha256: String? = null,
 )
 
 sealed class UpdateCheckResult {
@@ -69,6 +72,7 @@ class AppUpdater(private val context: Context) {
             var apkUrl: String? = null
             var apkName: String? = null
             var apkSize = 0L
+            var apkSha256: String? = null
             val assets = json.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
@@ -78,6 +82,7 @@ class AppUpdater(private val context: Context) {
                         apkUrl = asset.optString("browser_download_url", "").takeIf { it.isNotBlank() }
                         apkName = name
                         apkSize = asset.optLong("size", 0L)
+                        apkSha256 = parseSha256Digest(asset.optString("digest", ""))
                         break
                     }
                 }
@@ -91,6 +96,7 @@ class AppUpdater(private val context: Context) {
                 apkDownloadUrl = apkUrl,
                 apkFileName = apkName,
                 apkSizeBytes = apkSize,
+                expectedSha256 = apkSha256,
             )
 
             if (isNewerVersion(cleanVersion, currentVersion)) {
@@ -113,7 +119,6 @@ class AppUpdater(private val context: Context) {
             ?: throw IllegalStateException("No APK asset attached to release ${release.tagName}")
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        // Clean previous cached APKs
         updatesDir.listFiles()?.forEach { runCatching { it.delete() } }
         val safeName = (release.apkFileName ?: "AppShift-${release.tagName}.apk")
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -147,6 +152,17 @@ class AppUpdater(private val context: Context) {
                     output.flush()
                 }
             }
+
+            // Verify SHA-256 digest when provided by GitHub Releases API
+            val expected = release.expectedSha256
+            if (!expected.isNullOrBlank()) {
+                val actual = computeFileSha256(targetFile)
+                if (!actual.equals(expected, ignoreCase = true)) {
+                    runCatching { targetFile.delete() }
+                    throw SecurityException("SHA-256 mismatch")
+                }
+            }
+
             onProgress(1f)
             targetFile
         } finally {
@@ -188,7 +204,30 @@ class AppUpdater(private val context: Context) {
         const val REPO_WEB_URL = "https://github.com/$REPO_OWNER/$REPO_NAME"
         const val RELEASES_WEB_URL = "$REPO_WEB_URL/releases"
         const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+        const val SILENT_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
         private const val DEFAULT_VERSION = "1.0.0"
+
+        fun shouldRunSilentCheck(lastCheckMillis: Long, nowMillis: Long): Boolean =
+            lastCheckMillis <= 0L || (nowMillis - lastCheckMillis) >= SILENT_CHECK_INTERVAL_MS
+
+        fun parseSha256Digest(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val cleaned = raw.trim().removePrefix("sha256:").removePrefix("SHA256:").trim().lowercase()
+            return cleaned.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+        }
+
+        fun computeFileSha256(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(file).use { input ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    digest.update(buf, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
 
         fun isNewerVersion(remote: String, local: String): Boolean {
             val r = parseSemVer(remote)

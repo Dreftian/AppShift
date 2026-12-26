@@ -15,7 +15,8 @@
 - **Cuatro aerolíneas soportadas**: Air Canada (`AC`), KLM (`KL`), Air France (`AF`) y Delta Airlines (`DL`).
 - **Ingreso dual (Manual y Escaneado)**:
   - **Manual**: campo de código ULD en mayúsculas, validación automática de formato IATA y chips de prefijos rápidos (`AKE`, `AKY`, `AKX`, `DPE`).
-  - **Escaneado (CameraX + ML Kit)**: modo `Auto`, `Barras/QR` y `Texto ULD (OCR)` con linterna integrada para leer códigos pintados directamente en los contenedores.
+  - **Escaneado (CameraX + ML Kit)**: modo `Auto`, `Barras/QR` y `Texto ULD (OCR)` con linterna integrada, además de **modo Ráfaga (escaneo continuo)** para registrar decenas de contenedores seguidos.
+  - **Validación en rampa**: alerta automática de **código ULD duplicado** en el mismo inventario y **sugerencia de aerolínea** según el sufijo del código (`AC/R7`, `KL`, `AF`, `DL`).
 - **Control de estado y evidencia fotográfica**:
   - Tipo de vuelo: `Vlo. Llegada` / `Vlo. Salida`.
   - Estado: `Buen estado` / `Mal estado` (alerta visual recomendada para adjuntar foto cuando está dañado).
@@ -30,7 +31,8 @@
   - **Idioma en vivo**: Español / English.
   - **Tema**: Sistema / Claro / Oscuro.
   - **Pantalla y tamaño**: ajuste en vivo del tamaño de letras y números (`85%`–`130%`), escala de interfaz (`88%`–`112%`), columnas de listas (`1` o `2` columnas), densidad (`Compacto` / `Normal`), vista previa en vivo y restablecimiento.
-  - **Actualizaciones desde GitHub**: busca, descarga e instala nuevas versiones automáticamente desde [Releases](https://github.com/Dreftian/AppShift/releases).
+  - **Datos y respaldo**: exporta a **CSV** (compatible con Excel, UTF-8 BOM) o respalda/restaura tus inventarios en **JSON**.
+  - **Actualizaciones desde GitHub**: busca (manual o automáticamente cada 24 h), verifica **SHA-256**, descarga e instala nuevas versiones desde [Releases](https://github.com/Dreftian/AppShift/releases).
   - **Créditos**: *Creado por Dreftian*.
 
 ---
@@ -129,9 +131,9 @@ cd AppShift
 1. Abre la carpeta en **Android Studio** y deja que sincronice Gradle.
 2. Para ejecutar pruebas unitarias y compilar el APK debug desde terminal:
    ```bash
-   gradle :app:testDebugUnitTest :app:assembleDebug
+   ./gradlew :app:testDebugUnitTest :app:assembleRelease
    ```
-3. El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
+3. El APK optimizado con R8 se genera en `app/build/outputs/apk/release/app-release.apk` (también incluye CI/CD en `.github/workflows/android-ci.yml`).
 
 ---
 

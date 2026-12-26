@@ -57,6 +57,12 @@ class AppPreferences(context: Context) {
     private val _compactDensity = MutableStateFlow(prefs.getBoolean(KEY_COMPACT_DENSITY, false))
     val compactDensity: StateFlow<Boolean> = _compactDensity.asStateFlow()
 
+    private val _autoCheckUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true))
+    val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
+
+    val lastUpdateCheckMillis: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+
     fun setLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
         _language.value = language
@@ -90,6 +96,15 @@ class AppPreferences(context: Context) {
         _compactDensity.value = compact
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATES, enabled).apply()
+        _autoCheckUpdates.value = enabled
+    }
+
+    fun markUpdateCheckedNow(nowMillis: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, nowMillis).apply()
+    }
+
     fun resetDisplaySettings() {
         prefs.edit()
             .putFloat(KEY_FONT_SCALE, 1.0f)
@@ -116,5 +131,7 @@ class AppPreferences(context: Context) {
         private const val KEY_UI_SCALE = "app_ui_scale"
         private const val KEY_LIST_COLUMNS = "app_list_columns"
         private const val KEY_COMPACT_DENSITY = "app_compact_density"
+        private const val KEY_AUTO_CHECK_UPDATES = "app_auto_check_updates"
+        private const val KEY_LAST_UPDATE_CHECK = "app_last_update_check"
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -65,7 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.talma.inventario.TalmaApp
 import com.talma.inventario.domain.model.Airline
+import com.talma.inventario.domain.model.ContainerCondition
 import com.talma.inventario.domain.model.ContainerItem
+import com.talma.inventario.domain.model.FlightType
 import com.talma.inventario.domain.model.Inventory
 import com.talma.inventario.domain.util.DateTimeUtils
 import com.talma.inventario.domain.util.UldCodeParser
@@ -84,6 +87,7 @@ import com.talma.inventario.ui.scanner.CodeScannerScreen
 import com.talma.inventario.ui.settings.S
 import com.talma.inventario.ui.theme.TalmaColors
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 @Composable
 fun InventoryFormScreen(
@@ -127,6 +131,10 @@ fun InventoryFormScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showAirlinePicker by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
+    var showBurstScanner by remember { mutableStateOf(false) }
+    var burstCount by remember { mutableStateOf(0) }
+    var lastBurstMessage by remember { mutableStateOf<String?>(null) }
+    var lastBurstIsWarning by remember { mutableStateOf(false) }
     var showViewDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var containerToDelete by remember { mutableStateOf<ContainerItem?>(null) }
@@ -178,7 +186,7 @@ fun InventoryFormScreen(
         }
     }
 
-    BackHandler(enabled = !showScanner) {
+    BackHandler(enabled = !showScanner && !showBurstScanner) {
         handleCancel()
     }
 
@@ -196,6 +204,48 @@ fun InventoryFormScreen(
                 }
             },
             onClose = { showScanner = false },
+        )
+        return
+    }
+
+    if (showBurstScanner) {
+        CodeScannerScreen(
+            continuousMode = true,
+            burstCount = burstCount,
+            lastBurstMessage = lastBurstMessage,
+            lastBurstIsWarning = lastBurstIsWarning,
+            onCodeDetected = { raw ->
+                val normalized = UldCodeParser.normalize(raw)
+                if (normalized.isBlank()) return@CodeScannerScreen
+                scope.launch {
+                    runCatching {
+                        val currentList = repository.getInventory(inventoryId)?.containers ?: emptyList()
+                        val exists = currentList.any { UldCodeParser.normalize(it.code) == normalized }
+                        if (exists) {
+                            lastBurstMessage = strings.burstDuplicateMsg(normalized)
+                            lastBurstIsWarning = true
+                        } else {
+                            repository.upsertContainer(
+                                ContainerItem(
+                                    id = UUID.randomUUID().toString(),
+                                    inventoryId = inventoryId,
+                                    flightType = FlightType.LLEGADA,
+                                    code = normalized,
+                                    condition = ContainerCondition.BUEN_ESTADO,
+                                    recordedAtMillis = DateTimeUtils.nowMillis(),
+                                ),
+                            )
+                            burstCount += 1
+                            lastBurstMessage = strings.burstAddedMsg(normalized, currentList.size + 1)
+                            lastBurstIsWarning = false
+                        }
+                    }.onFailure {
+                        lastBurstMessage = strings.retry
+                        lastBurstIsWarning = true
+                    }
+                }
+            },
+            onClose = { showBurstScanner = false },
         )
         return
     }
@@ -443,105 +493,108 @@ fun InventoryFormScreen(
                         }
                     }
 
-                    // Symmetric action row: View (N) | Scan | New
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // Symmetric 2x2 action grid: View (N) | New, Scan | Burst
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(
-                            onClick = { showViewDialog = true },
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, TalmaColors.border),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            modifier = Modifier.weight(1f).height(38.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Visibility,
-                                contentDescription = null,
-                                tint = TalmaColors.accent,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${strings.view} (${containers.size})",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, TalmaColors.accent.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clickable { showScanner = true },
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                            OutlinedButton(
+                                onClick = { showViewDialog = true },
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, TalmaColors.border),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                modifier = Modifier.weight(1f).height(38.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.QrCodeScanner,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(15.dp),
-                                )
+                                Icon(Icons.Outlined.Visibility, contentDescription = null, tint = TalmaColors.accent, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = strings.scan,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Text("${strings.view} (${containers.size})", fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        runCatching { persistCurrentInventory() }
+                                            .onSuccess { onAddContainer("") }
+                                            .onFailure { snackbarHostState.showSnackbar(strings.retry) }
+                                    }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                modifier = Modifier.weight(1f).height(38.dp),
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(strings.newItem, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
 
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    runCatching { persistCurrentInventory() }
-                                        .onSuccess { onAddContainer("") }
-                                        .onFailure {
-                                            snackbarHostState.showSnackbar(strings.retry)
-                                        }
-                                }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
-                            modifier = Modifier.weight(1f).height(38.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = strings.newItem,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, TalmaColors.accent.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .clickable { showScanner = true },
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.scan, color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .clickable {
+                                        scope.launch {
+                                            runCatching { persistCurrentInventory() }
+                                                .onSuccess {
+                                                    burstCount = 0
+                                                    lastBurstMessage = null
+                                                    lastBurstIsWarning = false
+                                                    showBurstScanner = true
+                                                }
+                                                .onFailure { snackbarHostState.showSnackbar(strings.retry) }
+                                        }
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(Icons.Outlined.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.burstScanLabel, color = MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                 }

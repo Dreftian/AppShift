@@ -74,6 +74,7 @@ import com.talma.inventario.ui.navigation.formatFileSize
 import com.talma.inventario.ui.navigation.launchShareChooser
 import com.talma.inventario.ui.navigation.responsiveContent
 import com.talma.inventario.ui.navigation.responsiveHorizontalPadding
+import com.talma.inventario.ui.settings.LocalDisplaySettings
 import com.talma.inventario.ui.settings.S
 import com.talma.inventario.ui.theme.TalmaColors
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +94,10 @@ fun ReportsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val strings = S
+    val display = LocalDisplaySettings.current
     val hPad = responsiveHorizontalPadding()
+    val vGap = if (display.compactDensity) 8.dp else 12.dp
+    val cardPad = if (display.compactDensity) 9.dp else 12.dp
 
     val inventories by repository.observeAllInventories().collectAsState(initial = emptyList())
     var savedReports by remember { mutableStateOf<List<GeneratedReport>>(emptyList()) }
@@ -150,8 +154,8 @@ fun ReportsScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.responsiveContent().fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = hPad, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = hPad, vertical = if (display.compactDensity) 10.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(vGap),
             ) {
                 item {
                     Text(
@@ -187,43 +191,57 @@ fun ReportsScreen(
                         }
                     }
                 } else {
-                    items(recentInventories, key = { "quick_${it.id}" }) { inv ->
-                        QuickExportCard(
-                            inventory = inv,
-                            busyKey = busyKey,
-                            onExportPdf = {
-                                if (busyKey != null) return@QuickExportCard
-                                busyKey = "pdf_${inv.id}"
-                                scope.launch {
-                                    runCatching { reportExporter.exportPdf(inv) }
-                                        .onSuccess { report ->
-                                            busyKey = null
-                                            refreshReports()
-                                            onPreviewReport(report)
+                    val quickRows = if (display.listColumns == 2) recentInventories.chunked(2) else recentInventories.map { listOf(it) }
+                    items(quickRows, key = { row -> "quick_${row.joinToString("_") { it.id }}" }) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(vGap),
+                        ) {
+                            row.forEach { inv ->
+                                QuickExportCard(
+                                    inventory = inv,
+                                    busyKey = busyKey,
+                                    cardPadding = cardPad,
+                                    compact = display.listColumns == 2 || display.compactDensity,
+                                    modifier = Modifier.weight(1f),
+                                    onExportPdf = {
+                                        if (busyKey != null) return@QuickExportCard
+                                        busyKey = "pdf_${inv.id}"
+                                        scope.launch {
+                                            runCatching { reportExporter.exportPdf(inv) }
+                                                .onSuccess { report ->
+                                                    busyKey = null
+                                                    refreshReports()
+                                                    onPreviewReport(report)
+                                                }
+                                                .onFailure {
+                                                    busyKey = null
+                                                    snackbarHostState.showSnackbar(strings.previewError)
+                                                }
                                         }
-                                        .onFailure {
-                                            busyKey = null
-                                            snackbarHostState.showSnackbar(strings.previewError)
+                                    },
+                                    onExportPng = {
+                                        if (busyKey != null) return@QuickExportCard
+                                        busyKey = "png_${inv.id}"
+                                        scope.launch {
+                                            runCatching { reportExporter.exportImage(inv) }
+                                                .onSuccess { report ->
+                                                    busyKey = null
+                                                    refreshReports()
+                                                    onPreviewReport(report)
+                                                }
+                                                .onFailure {
+                                                    busyKey = null
+                                                    snackbarHostState.showSnackbar(strings.previewError)
+                                                }
                                         }
-                                }
-                            },
-                            onExportPng = {
-                                if (busyKey != null) return@QuickExportCard
-                                busyKey = "png_${inv.id}"
-                                scope.launch {
-                                    runCatching { reportExporter.exportImage(inv) }
-                                        .onSuccess { report ->
-                                            busyKey = null
-                                            refreshReports()
-                                            onPreviewReport(report)
-                                        }
-                                        .onFailure {
-                                            busyKey = null
-                                            snackbarHostState.showSnackbar(strings.previewError)
-                                        }
-                                }
-                            },
-                        )
+                                    },
+                                )
+                            }
+                            if (display.listColumns == 2 && row.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
 
@@ -258,27 +276,41 @@ fun ReportsScreen(
                         }
                     }
                 } else {
-                    items(savedReports, key = { it.file.absolutePath }) { report ->
-                        SavedReportCard(
-                            report = report,
-                            onView = { onPreviewReport(report) },
-                            onShare = {
-                                runCatching {
-                                    launchShareChooser(context, reportExporter.getShareIntent(report), strings.share)
-                                }.onFailure {
-                                    scope.launch { snackbarHostState.showSnackbar(strings.retry) }
-                                }
-                            },
-                            onSaveDownloads = {
-                                scope.launch {
-                                    val uri = runCatching { reportExporter.saveToDownloads(report) }.getOrNull()
-                                    snackbarHostState.showSnackbar(
-                                        if (uri != null) strings.savedInDownloads else strings.errorSavingDownloads,
-                                    )
-                                }
-                            },
-                            onDelete = { reportToDelete = report },
-                        )
+                    val reportRows = if (display.listColumns == 2) savedReports.chunked(2) else savedReports.map { listOf(it) }
+                    items(reportRows, key = { row -> row.joinToString("_") { it.file.absolutePath } }) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(vGap),
+                        ) {
+                            row.forEach { report ->
+                                SavedReportCard(
+                                    report = report,
+                                    cardPadding = cardPad,
+                                    compact = display.listColumns == 2 || display.compactDensity,
+                                    modifier = Modifier.weight(1f),
+                                    onView = { onPreviewReport(report) },
+                                    onShare = {
+                                        runCatching {
+                                            launchShareChooser(context, reportExporter.getShareIntent(report), strings.share)
+                                        }.onFailure {
+                                            scope.launch { snackbarHostState.showSnackbar(strings.retry) }
+                                        }
+                                    },
+                                    onSaveDownloads = {
+                                        scope.launch {
+                                            val uri = runCatching { reportExporter.saveToDownloads(report) }.getOrNull()
+                                            snackbarHostState.showSnackbar(
+                                                if (uri != null) strings.savedInDownloads else strings.errorSavingDownloads,
+                                            )
+                                        }
+                                    },
+                                    onDelete = { reportToDelete = report },
+                                )
+                            }
+                            if (display.listColumns == 2 && row.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
@@ -320,19 +352,22 @@ fun ReportsScreen(
 private fun QuickExportCard(
     inventory: Inventory,
     busyKey: String?,
+    cardPadding: androidx.compose.ui.unit.Dp,
+    compact: Boolean,
     onExportPdf: () -> Unit,
     onExportPng: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val strings = S
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, TalmaColors.divider),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(cardPadding),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -409,10 +444,13 @@ private fun QuickExportCard(
 @Composable
 private fun SavedReportCard(
     report: GeneratedReport,
+    cardPadding: androidx.compose.ui.unit.Dp,
+    compact: Boolean,
     onView: () -> Unit,
     onShare: () -> Unit,
     onSaveDownloads: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val strings = S
     val isPdf = report.format == ReportFormat.PDF
@@ -420,11 +458,11 @@ private fun SavedReportCard(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, TalmaColors.divider),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(cardPadding),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

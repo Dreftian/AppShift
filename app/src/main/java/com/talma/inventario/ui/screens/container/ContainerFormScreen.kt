@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -132,9 +133,19 @@ fun ContainerFormScreen(
 
     val flightType = FlightType.fromStored(flightTypeName)
     val condition = ContainerCondition.fromStored(conditionName)
+    val parentInventory by repository.observeInventory(inventoryId).collectAsState(initial = null)
     val normalizedCode = UldCodeParser.normalize(code)
     val isCodeValid = UldCodeParser.isValidUldCode(normalizedCode)
     val suggestedAirline = remember(normalizedCode) { UldCodeParser.suggestAirlineFromCode(normalizedCode) }
+    val isDuplicateCode = remember(normalizedCode, parentInventory, resolvedId) {
+        normalizedCode.isNotBlank() && parentInventory?.containers?.any {
+            it.id != resolvedId && UldCodeParser.normalize(it.code) == normalizedCode
+        } == true
+    }
+    val isAirlineMismatch = remember(suggestedAirline, parentInventory) {
+        val invAirline = parentInventory?.airline
+        suggestedAirline != null && invAirline != null && suggestedAirline != invAirline
+    }
 
     LaunchedEffect(containerId) {
         if (isEditing && !loaded) {
@@ -369,18 +380,38 @@ fun ContainerFormScreen(
                             focusedTextColor = MaterialTheme.colorScheme.onSurface,
                             unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                         ),
+                        isError = isDuplicateCode,
                         supportingText = {
                             if (normalizedCode.isNotBlank()) {
-                                val hint = when {
-                                    isCodeValid && suggestedAirline != null -> "ULD · ${suggestedAirline.displayName}"
-                                    isCodeValid -> "ULD OK"
-                                    else -> strings.codeFormatWarning
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (isDuplicateCode) {
+                                        Text(
+                                            text = strings.duplicateCodeWarning,
+                                            color = TalmaColors.damageText,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    if (isAirlineMismatch && suggestedAirline != null) {
+                                        Text(
+                                            text = strings.airlineMismatchWarning(suggestedAirline.displayName),
+                                            color = TalmaColors.damageText.copy(alpha = 0.85f),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    } else {
+                                        val hint = when {
+                                            isCodeValid && suggestedAirline != null -> "ULD · ${suggestedAirline.displayName}"
+                                            isCodeValid -> "ULD OK"
+                                            else -> strings.codeFormatWarning
+                                        }
+                                        Text(
+                                            text = hint,
+                                            color = if (isCodeValid) TalmaColors.goodText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.5.sp,
+                                        )
+                                    }
                                 }
-                                Text(
-                                    text = hint,
-                                    color = if (isCodeValid) TalmaColors.goodText else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.5.sp,
-                                )
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),

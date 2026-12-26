@@ -1,0 +1,63 @@
+name: Android CI & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Decode release keystore (optional secret)
+        if: startsWith(github.ref, 'refs/tags/v') && secrets.APPSHIFT_KEYSTORE_BASE64 != ''
+        env:
+          KEYSTORE_B64: ${{ secrets.APPSHIFT_KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/appshift-release.jks"
+
+      - name: Build release APK
+        env:
+          APPSHIFT_KEYSTORE_PATH: ${{ secrets.APPSHIFT_KEYSTORE_BASE64 != '' && format('{0}/appshift-release.jks', runner.temp) || '' }}
+          APPSHIFT_KEYSTORE_PASSWORD: ${{ secrets.APPSHIFT_KEYSTORE_PASSWORD }}
+          APPSHIFT_KEY_ALIAS: ${{ secrets.APPSHIFT_KEY_ALIAS }}
+          APPSHIFT_KEY_PASSWORD: ${{ secrets.APPSHIFT_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppShift-release-apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          OUT="AppShift-${TAG}.apk"
+          cp app/build/outputs/apk/release/*.apk "$OUT"
+          gh release upload "$TAG" "$OUT" --clobber || gh release create "$TAG" "$OUT" --title "AppShift $TAG" --generate-notes
