@@ -1,6 +1,7 @@
 package com.talma.inventario.ui.screens.list
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -77,6 +78,7 @@ import com.talma.inventario.ui.navigation.TalmaLogoBadge
 import com.talma.inventario.ui.navigation.TalmaTopBar
 import com.talma.inventario.ui.navigation.responsiveContent
 import com.talma.inventario.ui.navigation.responsiveHorizontalPadding
+import com.talma.inventario.ui.settings.LocalDisplaySettings
 import com.talma.inventario.ui.settings.S
 import com.talma.inventario.ui.theme.TalmaColors
 import kotlinx.coroutines.launch
@@ -94,7 +96,9 @@ fun InventoryListScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val strings = S
+    val display = LocalDisplaySettings.current
     val hPad = responsiveHorizontalPadding()
+    val rowVPad = if (display.compactDensity) 8.dp else 13.dp
 
     var selectedAirline by remember { mutableStateOf<Airline?>(null) }
     var searchExpanded by remember { mutableStateOf(false) }
@@ -406,17 +410,51 @@ fun InventoryListScreen(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 88.dp),
-                    ) {
-                        items(filteredInventories, key = { it.id }) { inventory ->
-                            InventoryListRow(
-                                inventory = inventory,
-                                horizontalPadding = hPad,
-                                onClick = { onOpenInventory(inventory.id) },
-                            )
-                            HairlineDivider()
+                    if (display.listColumns == 2) {
+                        val rows = remember(filteredInventories) { filteredInventories.chunked(2) }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = hPad,
+                                end = hPad,
+                                top = rowVPad,
+                                bottom = 88.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(if (display.compactDensity) 8.dp else 10.dp),
+                        ) {
+                            items(rows, key = { pair -> pair.joinToString("_") { it.id } }) { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(if (display.compactDensity) 8.dp else 10.dp),
+                                ) {
+                                    pair.forEach { inventory ->
+                                        InventoryGridCard(
+                                            inventory = inventory,
+                                            compact = display.compactDensity,
+                                            onClick = { onOpenInventory(inventory.id) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 88.dp),
+                        ) {
+                            items(filteredInventories, key = { it.id }) { inventory ->
+                                InventoryListRow(
+                                    inventory = inventory,
+                                    horizontalPadding = hPad,
+                                    verticalPadding = rowVPad,
+                                    onClick = { onOpenInventory(inventory.id) },
+                                )
+                                HairlineDivider()
+                            }
                         }
                     }
                 }
@@ -461,9 +499,94 @@ private fun AirlineFilterChip(
 }
 
 @Composable
+private fun InventoryGridCard(
+    inventory: Inventory,
+    compact: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = S
+    val pad = if (compact) 8.dp else 11.dp
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, TalmaColors.divider),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(pad),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                AirlineBadge(airline = inventory.airline, compact = true)
+                Text(
+                    text = DateTimeUtils.formatDateOnly(inventory.dateTimeMillis),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = inventory.airline.displayName,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = DateTimeUtils.formatTime24(inventory.dateTimeMillis),
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(4.dp),
+                ) {
+                    Text(
+                        text = strings.containersCountShort(inventory.totalCount),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
+                if (inventory.damagedCount > 0) {
+                    Surface(
+                        color = TalmaColors.damageBg,
+                        shape = RoundedCornerShape(4.dp),
+                    ) {
+                        Text(
+                            text = "${inventory.damagedCount}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TalmaColors.damageText,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun InventoryListRow(
     inventory: Inventory,
     horizontalPadding: androidx.compose.ui.unit.Dp,
+    verticalPadding: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
 ) {
     val strings = S
@@ -472,7 +595,7 @@ private fun InventoryListRow(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = horizontalPadding, vertical = 14.dp),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(

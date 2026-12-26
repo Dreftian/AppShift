@@ -29,6 +29,7 @@
 - **Configuración personalizable**:
   - **Idioma en vivo**: Español / English.
   - **Tema**: Sistema / Claro / Oscuro.
+  - **Pantalla y tamaño**: ajuste en vivo del tamaño de letras y números (`85%`–`130%`), escala de interfaz (`88%`–`112%`), columnas de listas (`1` o `2` columnas), densidad (`Compacto` / `Normal`), vista previa en vivo y restablecimiento.
   - **Actualizaciones desde GitHub**: busca, descarga e instala nuevas versiones automáticamente desde [Releases](https://github.com/Dreftian/AppShift/releases).
   - **Créditos**: *Creado por Dreftian*.
 

@@ -1,5 +1,6 @@
 package com.talma.inventario.ui.screens.containers_all
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -62,6 +65,7 @@ import com.talma.inventario.ui.navigation.TalmaTopBar
 import com.talma.inventario.ui.navigation.responsiveContent
 import com.talma.inventario.ui.navigation.responsiveHorizontalPadding
 import com.talma.inventario.ui.settings.AppStrings
+import com.talma.inventario.ui.settings.LocalDisplaySettings
 import com.talma.inventario.ui.settings.S
 import com.talma.inventario.ui.theme.TalmaColors
 
@@ -95,7 +99,9 @@ fun AllContainersScreen(
     val repository = remember(context) { (context.applicationContext as TalmaApp).repository }
     val allContainers by repository.observeAllContainers().collectAsState(initial = emptyList())
     val strings = S
+    val display = LocalDisplaySettings.current
     val hPad = responsiveHorizontalPadding()
+    val rowVPad = if (display.compactDensity) 8.dp else 13.dp
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(ContainerFilter.TODOS) }
@@ -278,19 +284,50 @@ fun AllContainersScreen(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                    ) {
-                        items(filtered, key = { (_, item) -> item.id }) { (airline, item) ->
-                            AllContainerRow(
-                                airline = airline,
-                                item = item,
-                                horizontalPadding = hPad,
-                                onClick = { onOpenContainer(item.inventoryId, item.id) },
-                                onPreviewPhoto = { path -> previewPhoto = path to item.code },
-                            )
-                            HairlineDivider()
+                    if (display.listColumns == 2) {
+                        val rows = remember(filtered) { filtered.chunked(2) }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = hPad, vertical = rowVPad),
+                            verticalArrangement = Arrangement.spacedBy(if (display.compactDensity) 8.dp else 10.dp),
+                        ) {
+                            items(rows, key = { pair -> pair.joinToString("_") { it.second.id } }) { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(if (display.compactDensity) 8.dp else 10.dp),
+                                ) {
+                                    pair.forEach { (airline, item) ->
+                                        AllContainerGridCard(
+                                            airline = airline,
+                                            item = item,
+                                            compact = display.compactDensity,
+                                            onClick = { onOpenContainer(item.inventoryId, item.id) },
+                                            onPreviewPhoto = { path -> previewPhoto = path to item.code },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 16.dp),
+                        ) {
+                            items(filtered, key = { (_, item) -> item.id }) { (airline, item) ->
+                                AllContainerRow(
+                                    airline = airline,
+                                    item = item,
+                                    horizontalPadding = hPad,
+                                    verticalPadding = rowVPad,
+                                    onClick = { onOpenContainer(item.inventoryId, item.id) },
+                                    onPreviewPhoto = { path -> previewPhoto = path to item.code },
+                                )
+                                HairlineDivider()
+                            }
                         }
                     }
                 }
@@ -309,10 +346,68 @@ fun AllContainersScreen(
 }
 
 @Composable
+private fun AllContainerGridCard(
+    airline: Airline,
+    item: ContainerItem,
+    compact: Boolean,
+    onClick: () -> Unit,
+    onPreviewPhoto: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = S
+    val pad = if (compact) 8.dp else 10.dp
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, TalmaColors.divider),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(pad),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                AirlineBadge(airline = airline, compact = true)
+                val path = item.photoPath
+                if (!path.isNullOrBlank()) {
+                    LocalPhotoThumbnail(
+                        photoPath = path,
+                        contentDescription = item.code,
+                        size = if (compact) 28.dp else 32.dp,
+                        onClick = { onPreviewPhoto(path) },
+                    )
+                }
+            }
+            Text(
+                text = item.code,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ConditionBadge(condition = item.condition, compact = true)
+            Text(
+                text = "${strings.labelOf(item.flightType)} · ${DateTimeUtils.formatDateOnly(item.recordedAtMillis)}",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun AllContainerRow(
     airline: Airline,
     item: ContainerItem,
     horizontalPadding: Dp,
+    verticalPadding: Dp,
     onClick: () -> Unit,
     onPreviewPhoto: (String) -> Unit,
 ) {
@@ -322,7 +417,7 @@ private fun AllContainerRow(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = horizontalPadding, vertical = 12.dp),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

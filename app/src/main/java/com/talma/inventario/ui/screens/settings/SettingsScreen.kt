@@ -20,14 +20,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Button
@@ -38,10 +40,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +73,7 @@ import com.talma.inventario.ui.navigation.formatFileSize
 import com.talma.inventario.ui.navigation.responsiveContent
 import com.talma.inventario.ui.navigation.responsiveHorizontalPadding
 import com.talma.inventario.ui.settings.AppLanguage
+import com.talma.inventario.ui.settings.AppPreferences
 import com.talma.inventario.ui.settings.AppThemeMode
 import com.talma.inventario.ui.settings.S
 import com.talma.inventario.ui.theme.TalmaColors
@@ -99,6 +105,10 @@ fun SettingsScreen(
     val updater = app.updater
     val language by preferences.language.collectAsStateWithLifecycle()
     val themeMode by preferences.themeMode.collectAsStateWithLifecycle()
+    val fontScale by preferences.fontScale.collectAsStateWithLifecycle()
+    val uiScale by preferences.uiScale.collectAsStateWithLifecycle()
+    val listColumns by preferences.listColumns.collectAsStateWithLifecycle()
+    val compactDensity by preferences.compactDensity.collectAsStateWithLifecycle()
     val strings = S
     val hPad = responsiveHorizontalPadding()
     val scope = rememberCoroutineScope()
@@ -192,6 +202,157 @@ fun SettingsScreen(
                     )
                 }
 
+                // Display & layout section
+                SettingsCard(
+                    icon = Icons.Outlined.Tune,
+                    title = strings.displaySection,
+                    subtitle = strings.displaySubtitle,
+                ) {
+                    // Text size slider
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = strings.textSizeLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${(fontScale * 100f).roundToInt()}%",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TalmaColors.accent,
+                            )
+                        }
+                        Slider(
+                            value = fontScale,
+                            onValueChange = { preferences.setFontScale(it) },
+                            valueRange = AppPreferences.MIN_FONT_SCALE..AppPreferences.MAX_FONT_SCALE,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            ),
+                        )
+                    }
+
+                    // UI scale slider
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = strings.uiScaleLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${(uiScale * 100f).roundToInt()}%",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TalmaColors.accent,
+                            )
+                        }
+                        Slider(
+                            value = uiScale,
+                            onValueChange = { preferences.setUiScale(it) },
+                            valueRange = AppPreferences.MIN_UI_SCALE..AppPreferences.MAX_UI_SCALE,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            ),
+                        )
+                    }
+
+                    // Columns selector
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = strings.columnsLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        ThemedSegmentedChoice(
+                            options = listOf(1, 2),
+                            selected = listColumns,
+                            labelOf = { cols -> if (cols == 2) strings.twoColumns else strings.oneColumn },
+                            onSelect = { preferences.setListColumns(it) },
+                        )
+                    }
+
+                    // Spacing density selector
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = strings.spacingLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        ThemedSegmentedChoice(
+                            options = listOf(true, false),
+                            selected = compactDensity,
+                            labelOf = { isCompact -> if (isCompact) strings.spacingCompact else strings.spacingNormal },
+                            onSelect = { preferences.setCompactDensity(it) },
+                        )
+                    }
+
+                    // Live preview mini card
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, TalmaColors.divider),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = strings.previewLabel,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TalmaColors.accent,
+                                letterSpacing = 0.4.sp,
+                            )
+                            Text(
+                                text = "AKE13975AF  •  26/12/2026  •  ${strings.containersCountShort(3)}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = { preferences.resetDisplaySettings() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                tint = TalmaColors.accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = strings.resetDisplay,
+                                color = TalmaColors.accent,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
                 // Updates section
                 SettingsCard(
                     icon = Icons.Outlined.SystemUpdate,
@@ -254,7 +415,7 @@ fun SettingsScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier.weight(0.95f).height(40.dp),
                         ) {
-                            Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = strings.openOnGitHub,
@@ -360,7 +521,7 @@ fun SettingsScreen(
                                         modifier = Modifier.fillMaxWidth().height(40.dp),
                                     ) {
                                         Icon(
-                                            imageVector = if (state.release.apkDownloadUrl != null) Icons.Outlined.Download else Icons.Outlined.OpenInNew,
+                                            imageVector = if (state.release.apkDownloadUrl != null) Icons.Outlined.Download else Icons.AutoMirrored.Outlined.OpenInNew,
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp),
                                         )
@@ -579,7 +740,7 @@ fun SettingsScreen(
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Outlined.OpenInNew,
+                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp),

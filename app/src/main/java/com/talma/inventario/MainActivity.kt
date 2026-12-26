@@ -9,9 +9,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.talma.inventario.ui.navigation.AppNavGraph
+import com.talma.inventario.ui.settings.DisplaySettings
 import com.talma.inventario.ui.settings.LocalAppStrings
+import com.talma.inventario.ui.settings.LocalDisplaySettings
 import com.talma.inventario.ui.settings.stringsFor
 import com.talma.inventario.ui.theme.TalmaColors
 import com.talma.inventario.ui.theme.TalmaIndigo
@@ -29,6 +33,22 @@ class MainActivity : ComponentActivity() {
         setContent {
             val language by preferences.language.collectAsStateWithLifecycle()
             val themeMode by preferences.themeMode.collectAsStateWithLifecycle()
+            val fontScale by preferences.fontScale.collectAsStateWithLifecycle()
+            val uiScale by preferences.uiScale.collectAsStateWithLifecycle()
+            val listColumns by preferences.listColumns.collectAsStateWithLifecycle()
+            val compactDensity by preferences.compactDensity.collectAsStateWithLifecycle()
+
+            val displaySettings = DisplaySettings(
+                fontScale = fontScale,
+                uiScale = uiScale,
+                listColumns = listColumns,
+                compactDensity = compactDensity,
+            )
+            val baseDensity = LocalDensity.current
+            val scaledDensity = Density(
+                density = baseDensity.density * uiScale,
+                fontScale = baseDensity.fontScale * fontScale,
+            )
 
             TalmaInventarioTheme(themeMode = themeMode) {
                 val topBarArgb = TalmaColors.topBar.toArgb()
@@ -39,7 +59,11 @@ class MainActivity : ComponentActivity() {
                         navigationBarStyle = SystemBarStyle.dark(navBarArgb),
                     )
                 }
-                CompositionLocalProvider(LocalAppStrings provides stringsFor(language)) {
+                CompositionLocalProvider(
+                    LocalDensity provides scaledDensity,
+                    LocalDisplaySettings provides displaySettings,
+                    LocalAppStrings provides stringsFor(language),
+                ) {
                     AppNavGraph()
                 }
             }

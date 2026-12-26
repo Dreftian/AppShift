@@ -170,6 +170,19 @@ data class AppStrings(
     val openOnGitHub: String,
     val installPermissionHint: String,
     val updateErrorMsg: (String) -> String,
+    // Display & Layout
+    val displaySection: String,
+    val displaySubtitle: String,
+    val textSizeLabel: String,
+    val uiScaleLabel: String,
+    val columnsLabel: String,
+    val oneColumn: String,
+    val twoColumns: String,
+    val spacingLabel: String,
+    val spacingCompact: String,
+    val spacingNormal: String,
+    val previewLabel: String,
+    val resetDisplay: String,
 ) {
     fun labelOf(type: FlightType, full: Boolean = false): String = when (type) {
         FlightType.LLEGADA -> if (full) arrivalFull else arrivalShort
@@ -331,6 +344,18 @@ val SpanishStrings = AppStrings(
     openOnGitHub = "Ver en GitHub",
     installPermissionHint = "Habilita \"Instalar apps desconocidas\" para actualizar.",
     updateErrorMsg = { err -> "No se pudo verificar: $err" },
+    displaySection = "Pantalla y tamaño",
+    displaySubtitle = "Ajusta letras, números, escala de interfaz y columnas.",
+    textSizeLabel = "Tamaño de letras y números",
+    uiScaleLabel = "Tamaño de interfaz",
+    columnsLabel = "Columnas de listas",
+    oneColumn = "1 col.",
+    twoColumns = "2 col.",
+    spacingLabel = "Densidad de filas",
+    spacingCompact = "Compacto",
+    spacingNormal = "Normal",
+    previewLabel = "Vista previa",
+    resetDisplay = "Restablecer",
 )
 
 val EnglishStrings = AppStrings(
@@ -482,6 +507,18 @@ val EnglishStrings = AppStrings(
     openOnGitHub = "View on GitHub",
     installPermissionHint = "Enable \"Install unknown apps\" to update.",
     updateErrorMsg = { err -> "Check failed: $err" },
+    displaySection = "Display & size",
+    displaySubtitle = "Adjust text, numbers, interface scale and columns.",
+    textSizeLabel = "Text & number size",
+    uiScaleLabel = "Interface scale",
+    columnsLabel = "List columns",
+    oneColumn = "1 col.",
+    twoColumns = "2 col.",
+    spacingLabel = "Row density",
+    spacingCompact = "Compact",
+    spacingNormal = "Normal",
+    previewLabel = "Preview",
+    resetDisplay = "Reset",
 )
 
 val LocalAppStrings = staticCompositionLocalOf { SpanishStrings }
